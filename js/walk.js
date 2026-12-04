@@ -12,7 +12,7 @@ const JUMP_G = 4.2, JUMP_V = 3.4;
 const paceFor = m => m <= 0.55 ? WALK * m / 0.55 : WALK + (RUN - WALK) * Math.pow((m - 0.55) / 0.45, 1.3);   // how hard the thumb pushes, to a speed: half way is the walk
 
 export function createWalk({ camera, canvas, keepIn, onLock }) {
-  const W = { on: false, x: 0, z: 0, yaw: 0, pitch: 0, bob: 0, speed: 0, jumpY: 0, jumpV: 0 };
+  const W = { on: false, x: 0, z: 0, yaw: 0, pitch: 0, bob: 0, speed: 0, jumpY: 0, jumpV: 0, pad: null };   // pad: a controller's sticks this frame (pad.js), set by the caller
   const keys = new Set(), touches = new Map(), e3 = new THREE.Euler(0, 0, 0, 'YXZ');
   let mouseDown = false;
   const locked = () => document.pointerLockElement === canvas;
@@ -65,6 +65,9 @@ export function createWalk({ camera, canvas, keepIn, onLock }) {
       if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
       const byKey = mx !== 0 || mz !== 0;
       for (const o of touches.values()) if (o.type === 'move') { mx += (o.x - o.x0) / 110; mz -= (o.y - o.y0) / 110; }
+      const pd = W.pad;
+      if (pd && pd.mag > 0) { mx += pd.mx * pd.mag; mz += pd.mz * pd.mag; }
+      if (pd && (pd.lx || pd.ly)) { W.yaw -= pd.lx * 2.9 * dt; W.pitch = Math.max(-1.45, Math.min(1.35, W.pitch - pd.ly * 2.1 * dt)); }   // the right stick looks, at the garden's rates
       const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
       // keys walk, and run with Shift; a thumb goes at whatever pace it is pushed to
       const v = ml === 0 ? 0 : byKey ? (keys.has('ShiftLeft') || keys.has('ShiftRight') ? RUN : WALK) : paceFor(Math.min(1, ml));

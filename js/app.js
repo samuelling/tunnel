@@ -21,6 +21,8 @@ import { createPost } from './post.js';
 import { buildAtmosphere } from './atmos.js';
 import { buildBubble, HALL, DOOR, RIM } from './bubble.js';
 import { createWalk } from './walk.js';
+import { createPad } from './pad.js';
+import { createHaptics, TRIG } from './haptics.js';
 import { buildSafetyBoard } from './safetyboard.js';
 import { WORKER_URL, WORLD_BUILDER_URL } from './settings.js';
 import { stats } from './stats.js';
@@ -171,6 +173,96 @@ function setWalk(on) {
     toast(isTouch ? '🚶 On foot: drag the left side to walk, flick up on it to jump, drag the right side to look. Tap to throw' : '🚶 On foot: click to take the mouse, then W A S D walk · Shift runs · Space jumps · click throws · Esc lets go, Esc again stops');
     $('walkJump').hidden = !isTouch; document.body.classList.toggle('walking-touch', isTouch);
   } else { walk.exit(); $('walkJump').hidden = true; document.body.classList.remove('walking-touch'); $('aim').classList.remove('on'); controls.enabled = true; setCamera(camMode === 5 ? 0 : camMode, true); }
+}
+
+// ------------------------------------------------------------------------------- a controller in your hands
+// pad.js reads a PS5 DualSense or an Xbox pad (the Garden of Delight's layout); haptics.js is the Garden's own: rumble through the
+// browser, and with a DualSense opened over WebHID (Chrome or Edge on a computer; 🎮 in the controls sheet) R2's lever break, the light
+// bar and the touch pad as well.
+const padCtx = () => $('padSheet') && !$('padSheet').hidden ? 'sheet' : ride ? 'ride'
+  : ['maker', 'warp', 'info', 'shareBox'].some(id => $(id) && !$(id).hidden) ? 'window' : walk?.on ? 'walk' : 'view';
+let slowByPad = false;
+function trayStep(dir) {
+  const items = [...document.querySelectorAll('#tray .item[data-id]')]; if (!items.length) return;
+  const i = items.findIndex(el => armed && el.dataset.id === armed.id), el = items[((i < 0 ? (dir > 0 ? -1 : 0) : i) + dir + items.length) % items.length];
+  if (!armed || el.dataset.id !== armed.id) el.click();
+  el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  haptics.play(0, 0.18, 0.03, 'flat');
+}
+function fanBy(dv) {
+  const thr = $('throttle'); if (thr.disabled) { toast(jam ? 'The fan is jammed: it needs fixing first' : 'The fan is out of the way (hole mode)'); return; }
+  thr.value = Math.max(-100, Math.min(100, Math.round((+thr.value + dv) / 5) * 5)); thr.oninput(); haptics.play(0, 0.12, 0.025, 'flat');
+}
+function padAct(a, down, again) {
+  if (!down) { if (a === 'slow' && slowByPad) { slowByPad = false; timeScale = 1; $('btnSlow').classList.remove('on'); } return; }
+  const W = { drop: () => pullHatch(), throw: () => armed ? throwArmed(renderer.domElement.clientWidth / 2, innerHeight / 2, null) : toast('Pick something from the tray first (L1 / R1)'),
+    jump: () => walk.jump(), flush: () => openPayloadHatch('lever'), walk: () => setWalk(!walk.on), cam: () => setCamera((camMode + 1) % CAMS.length),
+    prev: () => trayStep(-1), next: () => trayStep(1), fanUp: () => fanBy(10), fanDown: () => fanBy(-10), fanStop: () => fanBy(-+$('throttle').value),
+    gust: () => $('btnGust').click(), hole: () => $('btnHole').click(), chaos: () => $('btnChaos').click(), share: () => $('btnShare').click(), ride: () => $('plRide').click(),
+    slow: () => { if (timeScale === 1) { slowByPad = true; timeScale = 0.25; $('btnSlow').classList.add('on'); } },
+    sheetClose: () => { $('padSheet').hidden = true; },
+    back: () => { if (ride?.phase === 'tube') skipTube(); else if (ride?.phase === 'pile' && !$('rideBack').hidden) endRide(); },
+    close: () => { for (const id of ['makeClose', 'warpClose', 'infoClose', 'shareClose']) { const b = $(id); if (b && b.offsetParent) { b.click(); return; } } } };
+  if (again && !['fanUp', 'fanDown'].includes(a)) return;
+  W[a]?.();
+}
+function padSheet() {
+  let el = $('padSheet');
+  if (el && !el.hidden) { el.hidden = true; return; }
+  if (!el) { el = document.createElement('div'); el.id = 'padSheet'; el.className = 'modal'; document.body.appendChild(el); }
+  const ctx = walk.on ? 'walk' : 'view', rows = gpad.MAP[ctx].concat(gpad.MAP.any);
+  el.innerHTML = `<div class="card"><button class="x" id="padSheetX">✕</button><b>🎮 ${walk.on ? 'On foot' : 'In the hall'}</b>
+    <p class="dim">Left stick ${walk.on ? 'walks (push harder to run)' : 'carries you round the tower and in and out'} · right stick ${walk.on ? 'looks' : 'turns the view'}</p>
+    <table>${rows.map(r => `<tr><td>${gpad.label(r[0])}</td><td>${r[2]}</td></tr>`).join('')}</table>
+    ${haptics.canHID && !haptics.hid ? '<p><button id="padHID">🎮 Connect a DualSense</button> <span class="dim">for the lever in R2, the light bar and the touch pad (Chrome or Edge on a computer)</span></p>' : haptics.hid ? '<p class="dim">DualSense connected: lever in R2, light bar, touch pad.</p>' : ''}
+    <p class="dim">The same layout as the Garden of Delight. ${gpad.label(1)} closes this.</p></div>`;
+  el.hidden = false;
+  $('padSheetX').onclick = () => { el.hidden = true; };
+  if ($('padHID')) $('padHID').onclick = async () => { await haptics.connect(); el.hidden = true; };
+}
+const gpad = createPad({ context: padCtx, act: padAct, started: () => !(intro && intro.phase === 'title'), start: () => $('start')?.click(),
+  help: padSheet, full: () => { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); } catch (e) {} },
+  hint: (t) => toast(t), triggerAt: () => feel.trigAt });
+const feel = { trigAt: 0.5, flash: 0 };
+// the touch pad (over WebHID): one finger turns the view, or looks around on foot
+const haptics = createHaptics({ gamepad: () => gpad.pad, hint: (t) => toast(t), pad: (n, dx, dy) => {
+  if (n !== 1 || intro) return;
+  if (walk?.on) { walk.yaw -= dx * 2.2; walk.pitch = Math.max(-1.45, Math.min(1.35, walk.pitch - dy * 1.4)); } else orbitBy(-dx * 2.6, -dy * 1.6, 0);
+} });
+const _off = new THREE.Vector3(), _sph = new THREE.Spherical();
+function orbitBy(dTheta, dPhi, dolly) {
+  if (CAMS[camMode].follow) { camMode = 0; $('camName') && ($('camName').textContent = CAMS[0].name); }
+  camTween = null;
+  _off.copy(camera.position).sub(controls.target); _sph.setFromVector3(_off);
+  _sph.theta += dTheta; _sph.phi = Math.max(controls.minPolarAngle + 0.02, Math.min(controls.maxPolarAngle - 0.02, _sph.phi + dPhi));
+  _sph.radius = Math.max(controls.minDistance, Math.min(controls.maxDistance, _sph.radius * Math.exp(dolly)));
+  camera.position.copy(controls.target).add(_off.setFromSpherical(_sph));
+}
+function padFrame(dt, t) {
+  const pd = gpad.poll(dt, t), ctx = padCtx();
+  if (walk) walk.pad = ctx === 'walk' ? pd : null;
+  if (ctx === 'sheet' && pd.ly) { const c = $('padSheet'); c.scrollTop += pd.ly * 900 * dt; }
+  if (ctx === 'view' && !intro && !push && (pd.mag || pd.lx || pd.ly)) {
+    // left stick: round the tower and in and out; right stick: turn the view (both orbit about what you are looking at)
+    orbitBy(-(pd.lx * 2.2 + pd.mx * pd.mag * 1.2) * dt, -pd.ly * 1.5 * dt, -pd.mz * pd.mag * 1.1 * dt);
+  }
+  if (walk?.on && pd.on) $('aim').classList.add('on');
+  // what the hands feel: the fan's hum in the grips (and the groan when it strains), R2 a lever that resists and gives,
+  // the light bar the portal's violet, brighter with the fan, white-hot on a big hit, a slow red pulse while the fan is jammed
+  const sp = Math.min(1, Math.abs(rotor.omega) / FAN.omegaMax), strain = wPeak > 0 ? Math.max(0, Math.min(1, 2.5 * (wPeak - Math.abs(rotor.omega)) / wPeak)) : 0;
+  haptics.hold(holeMode || ride || intro ? 0 : 0.05 * sp * sp + 0.35 * strain * sp, holeMode || ride || intro ? 0 : 0.03 * sp * (0.6 + 0.4 * Math.sin(t * 40)));
+  let r = null, l = null, at = 0.5;
+  if (!jam && !ride) {
+    if (walk?.on) { if (armed) { r = TRIG.weapon(3, 5, 4); at = 0.52; } }
+    else if (armed) { r = TRIG.weapon(3, 6, 6); at = 0.62; }   // the DROP IT! lever: it takes a pull, and gives
+    l = TRIG.feedback(2, 1);
+  }
+  haptics.triggers(r, l); feel.trigAt = at;
+  feel.flash = Math.max(0, feel.flash - dt * 3);
+  let c = jam ? [0.35 + 0.35 * Math.sin(t * 2.4), 0, 0] : [0.35 + 0.2 * sp, 0.12 + 0.1 * sp, 0.6 + 0.4 * sp];
+  c = c.map(v => v + (1 - v) * feel.flash);
+  haptics.light(c[0], c[1], c[2]);
+  haptics.update(dt);
 }
 
 // ------------------------------------------------------------------------------- the opening
@@ -530,6 +622,7 @@ function strike(rec, hit, t) {
   const vb = tv.clone().multiplyScalar(Math.abs(rotor.omega) * hit.r);
   const w0 = rotor.omega;
   rotor.omega -= sg * J * lever / FAN.I;
+  { const k = Math.min(1, 6 * Math.abs(w0 - rotor.omega) / Math.max(4, Math.abs(w0))); haptics.play(0.1 + 0.6 * k, 0.35 + 0.5 * k, 0.05 + 0.12 * k); }   // a blade bites: a sharp knock, heavier the more it costs the fan
   const root = rec.root;
   root.rpmDrop = Math.max(root.rpmDrop, (w0 - rotor.omega) * 60 / (2 * Math.PI));
   hitRoot(root, E, w0);
@@ -645,6 +738,7 @@ function rimSnap(rec, t) {
 let lastRumble = 0;
 let heavyLog = [], hitStopUntil = 0, lastStop = 0;
 function heavyImpact(p, E) {
+  { const k = Math.max(0, Math.min(1, (Math.log10(E) - 3.6) / 3)); if (k > 0) haptics.play(0.25 + 0.75 * k, 0.2 + 0.5 * k, 0.12 + 0.5 * k); feel.flash = Math.max(feel.flash, k); }   // the floor comes up through the grips
   if (heavyLog.length < 50) heavyLog.push(Math.round(E));
   shake = Math.max(shake, Math.min(1, (Math.log10(E) - 4) / 2.6));
   if (performance.now() - lastRumble > 140) { lastRumble = performance.now(); audio.rumble(E); }
@@ -700,6 +794,7 @@ function jamFan(reason, rec, k) {
   if (jam) return;
   stats.count('jams');
   jam = { reason, rec, k, name: rec ? rec.recipe.name : 'something' };
+  haptics.play(1, 0.8, 0.9); haptics.play(0.6, 0.2, 0.5, 'decay', 0.25);   // the jolt of a rotor stopped dead
   rotor.locked = true;
   const thr = $('throttle');
   jamPrevThrottle = +thr.value || jamPrevThrottle;
@@ -1035,6 +1130,7 @@ function onHatch(rec) {
 }
 function setDoors(k) { for (const d of hatchDoors) d.pivot.rotation.z = d.side * k * 1.45; }
 function openPayloadHatch(why) {
+  haptics.play(0, 0.3, 0.06, 'flat'); haptics.play(0.55, 0.3, 1.2, 'rise', 0.05);   // the chute's doors give, and the load goes
   if (hatchState !== 'closed') return;
   if (why === 'lever') { const l = $('plLever'); l.classList.add('pulled'); setTimeout(() => l.classList.remove('pulled'), 520); }
   if (!payloadStat.n && why === 'lever') { audio.hit('thunk', 3000); toast('The Portal Chute is empty. Shred something first.'); return; }
@@ -1773,6 +1869,7 @@ function loop(now) {
 
   // camera
   if (intro) stepIntro(fdt);
+  padFrame(fdt, now / 1000);
   if (walk.on) walk.step(fdt);
   if (camTween) {
     camTween.t = Math.min(1, camTween.t + fdt / 0.9);

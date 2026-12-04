@@ -439,3 +439,14 @@ body.intro :is(#hud, #tools, #throttleBox, #tray, #countBox, #hatch, #payload, #
 body.intro #walkJump, body.intro #aim { display: none; }
 /* a thumb needs the glass: on a touch screen the big panels step aside while you walk */
 body.walking-touch :is(#payload, #throttleBox) { display: none; }
+
+/* the controller's sheet (pad.js): what each button does, here */
+#padSheet { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(6,8,12,.6); overflow: auto; }
+#padSheet[hidden] { display: none; }
+#padSheet .card { position: relative; max-width: 520px; margin: 24px; padding: 18px 20px; border-radius: 14px; background: #14171e; border: 1px solid #2c3240; color: #e8ebf0; font: 14px/1.4 system-ui, sans-serif; }
+#padSheet .x { position: absolute; right: 10px; top: 8px; background: none; border: 0; color: #aab; font-size: 18px; cursor: pointer; }
+#padSheet table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+#padSheet td { padding: 4px 8px; border-top: 1px solid #232835; vertical-align: top; }
+#padSheet td:first-child { white-space: nowrap; color: #ffd36a; font-weight: 700; width: 1%; }
+#padSheet .dim { color: #9aa3b2; font-size: 12.5px; }
+#padSheet #padHID { background: #2a2f3d; color: #fff; border: 1px solid #ffc43c; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
