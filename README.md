@@ -58,6 +58,10 @@ Under the destination the Portal Chute has **🔪 SHRED / 📦 WHOLE**. With WHO
 
 Anything that reaches the portal in one piece (sent whole, or too tough for the fan) travels with its recipe: the drop's `object.recipe` (in a payload, `objects[k].recipe`: id, name, icon, mass and parts, without the jokes), and each of its pieces is marked `u` (which one of them it was). World Builder ignores both and draws the pieces as before. The Garden of Delight rebuilds the actual thing from the recipe, so a garden drop carries only one piece per whole thing, for its pose and speed: a payload of a duck, a watermelon and a banana is 2.6 KB on the wire.
 
+## Arrivals from Funhaus
+
+The pit at the end of [Funhaus](https://linglab.org/funhaus/)'s mirrored hallway comes out above the hopper. A player who rolls off its ledge (or is shoved off it) follows a link here: `?from=funhaus&sets=<1-6>&styles=<a digit 0-5 per set>&av=stack|pillar`. The link carries only those settings; `js/funhaus.js` builds the cart of TV sets as an ordinary recipe. The page skips the title, puts the cart in the tray, drops it from above the hopper with the Follow camera on it, and after the verdict points at the Portal Chute, where WORLD / GARDEN and SHRED / WHOLE work as for anything else. The query is removed from the address once it has been read, so a reload doesn't drop the cart again.
+
 ## Type anything (Claude designs the object)
 
 The ✨ tile lets players type any object. Claude returns a JSON recipe: primitive parts with real dimensions, colours and materials, plus mass, toughness, what sprays out, what it sounds like, a verdict line and a physics fact. Built-in objects use the same recipe format (`js/objects.js`), so generated objects get the same physics.

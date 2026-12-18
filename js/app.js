@@ -11,6 +11,7 @@ import { Rotor, buildFan, bladeSweep, bladeAngle } from './fan.js';
 import { createRenderer, buildScene, buildColliders, toWorld } from './scene.js';
 import { DropCollector, packPoints, dropTargets, destination, setDestination, DEST_NAME, GARDEN_URL, wholeMode, setWholeMode } from './portal.js';
 import { CATALOG, buildObject, sanitizeRecipe, recipePrompt, MATERIALS } from './objects.js';
+import { funhausArrival } from './funhaus.js';
 import { shatterMesh, chunkMaterial } from './fracture.js';
 import { strengthOf, scaleStrength, BLADE, fmtForce } from './strength.js';
 import { buildOutOfOrder } from './outoforder.js';
@@ -84,14 +85,15 @@ async function boot() {
   atmos = buildAtmosphere(scene, { low: isTouch });
   ship = buildBubble(scene, { low: isTouch });
   walk = createWalk({ camera, canvas: renderer.domElement, keepIn: walkBounds, onLock: (on) => $('aim').classList.toggle('on', on && walk.on) });
-  if (!new URLSearchParams(location.search).has('nointro')) startIntro();   // (?nointro: straight to the hall floor, for testing)
+  arrival = funhausArrival();                                               // someone falling in from Funhaus skips the opening
+  if (!arrival && !new URLSearchParams(location.search).has('nointro')) startIntro();   // (?nointro: straight to the hall floor, for testing)
   // a real hatchback parked by the portal: the size reference everyone knows
   { const car = CATALOG.find(c => c.id === 'car'); if (car) { const b = buildObject(car), g = b.group; const bb = new THREE.Box3().setFromObject(g);
     g.position.set(17.5, -bb.min.y, 3.5); g.rotation.y = 0.5; g.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } }); scene.add(g); } }
   rig.add(fan.group);
   particles = new Particles(rig);
   drops = new DropCollector({
-    onJudge: (root) => { verdict(root); root.done = true; },
+    onJudge: (root) => { verdict(root); root.done = true; if (root === arrivalRoot) { arrivalRoot = null; setTimeout(() => toast('What is left of you is in the Portal Chute. Choose 🌍 WORLD or 🌳 GARDEN, then pull FLUSH!', 9000), 4400); } },
     onNoFuel: (d, refuel) => { const h = Math.max(1, Math.round(refuel / 3.6e6)); toast(`⛽ The portal is out of fuel. ${d.object.icon} ${d.object.name} is being held in Lost & Found (it refuels in about ${h} h).`); renderPayload(); },
     onSent: (d) => { rideGot(d); reserveForRide(d); showTally(); toast(`🌀 ${d.object.icon} ${d.object.name}: ${d.pieces.length} pieces delivered to ${DEST_NAME[d.to] || 'World Builder'}`); if (pileCam && pileCam.running && d.id && d.to !== 'garden') pileCam.arrive(d, { local: true }); },
     onParked: (d) => (rideGot(d), showTally(), toast(`🌀 ${d.object.icon} ${d.object.name} went through the portal (${DEST_NAME[d.to] || 'World Builder'} link not set up yet)`)),
@@ -104,8 +106,27 @@ async function boot() {
   resize();
   addEventListener('resize', resize);
   $('loading').hidden = true;
-  $('start').hidden = false;
+  if (arrival) arrive(); else $('start').hidden = false;
   requestAnimationFrame(loop);
+}
+
+// ------------------------------------------------------------------------------- arrivals from Funhaus
+// The pit at the end of Funhaus's mirrored hallway comes out above the hopper. A player who went off its ledge follows a
+// link here (js/funhaus.js) and arrives already falling: no title, the Follow camera on their cart, the fan running.
+let arrival = null, arrivalRoot = null;
+function arrive() {
+  const raw = arrival; arrival = null;
+  try { history.replaceState(null, '', location.pathname); } catch (e) { /* the address keeps its query */ }   // so a reload doesn't drop it again
+  try { audio.start(); } catch (e) { /* sound starts with the first tap */ }
+  stats.start(); $('hatch').hidden = false; $('payload').hidden = false;
+  if (rotor.setpoint === 0) { $('throttle').value = 70; $('throttle').oninput(); }
+  let r;
+  try { r = addGenerated(raw); } catch (e) { console.error(e); $('start').hidden = false; startIntro(); return; }
+  setCamera(CAMS.findIndex(c => c.follow), true);
+  const wp = new THREE.Vector3((Math.random() - 0.5) * 2, TUN.groundX + 14, (Math.random() - 0.5) * 2);
+  arrivalRoot = spawnRecipe(r, rig.worldToLocal(wp), new THREE.Vector3(0, -14, 0).applyQuaternion(qInv()));
+  camera.position.set(wp.x - 5, wp.y + 3, wp.z + 4); controls.target.copy(wp);
+  toast('You fell out of the bottom of Funhaus. Next stop: the fan.', 5000);
 }
 
 function fail(msg) { $('loading').innerHTML = `<div class="err"><b>TUNNEL</b><p>${msg}</p><p>Needs a recent browser with WebGL and WebAssembly.</p></div>`; }
@@ -2267,9 +2288,9 @@ function showVerdict(r, head, quip, stats) {
   clearTimeout(verdictTimer); verdictTimer = setTimeout(() => { v.hidden = true; }, 4200);
 }
 
-function toast(msg) {
+function toast(msg, ms = 2600) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600);
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 // thumbnails: render each recipe once in a tiny offscreen renderer
